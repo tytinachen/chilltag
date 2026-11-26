@@ -1,5 +1,5 @@
 # 來源：FR-09、BR-03、BR-04、BR-14、BR-16、BR-29、BR-31、4.3 節、4.4 節、情境一
-# API：POST /items/{itemId}/take，只供物品主人使用（修正名稱、到期日等另見「修正物品」）
+# API：POST /takeouts（body 帶 item_id），只供物品主人使用（修正名稱、到期日等另見「修正物品」）
 # 失敗原因與 HTTP 狀態碼的對應見 spec.md 2.4 節
 Feature: 標記已取走
   住戶把自己冰箱中的物品標記為已取走。

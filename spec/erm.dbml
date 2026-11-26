@@ -4,7 +4,7 @@
 Table Resident {
   id long [pk, note: '住戶 ID，系統產生']
   label string [unique, not null, note: '標籤，房號＋稱呼，例如 305-小林；不檢查房號格式；依序 NFC 正規化 → 去除前後空白（全空白視為空字串）→ 檢查與儲存；長度 2～20 字（以 Unicode 字元數計算）；只能包含中文字、半形英文字母 A–Z／a–z、半形數字 0–9、空格與「-」（全形英數不轉換、視為不合法；不接受 emoji、顏文字、控制字元及其他符號；由後端驗證）；正規化後、英文字母轉小寫比對，在系統內不可重複，資料庫須對正規化後的值設唯一性約束（BR-01；重複時登記失敗並回應 LABEL_TAKEN，BR-39）；儲存與顯示保留使用者輸入的大小寫']
-  owner_key_hash string [not null, note: '擁有者金鑰的雜湊值；系統只保存雜湊值，金鑰原文只在登記時回傳一次，不能再查詢（BR-02）；金鑰沒有到期機制；「金鑰無效」指系統查不到該金鑰的雜湊值（例如打錯、資料重建）；同一把金鑰可在多個裝置使用（BR-37）；遺失後不提供重新發放，管理員也不能讀取或還原原金鑰；原標籤仍被占用，該住戶的物品依到期日與管理清理期限處理']
+  owner_key_hash string [not null, note: '擁有者金鑰的 SHA-256 雜湊值；金鑰由伺服器以 CSPRNG 產生 32 bytes、Base64URL 無填充（43 字元）；系統只保存雜湊值，金鑰原文只在登記時回傳一次，不能再查詢（BR-02）；金鑰沒有到期機制；「金鑰無效」指系統查不到該金鑰的雜湊值（例如打錯、資料重建）；同一把金鑰可在多個裝置使用（BR-37）；遺失後不提供重新發放，管理員也不能讀取或還原原金鑰；原標籤仍被占用，該住戶的物品依到期日與管理清理期限處理']
   registered_at string [not null, note: '登記時間，ISO 8601，系統記錄']
 
   Note: '''
@@ -23,8 +23,8 @@ Table FoodItem {
   expiry_source string [not null, note: '''到期日來源，值為 label（包裝標示）、manual（手動填寫）、type_default（類型預設）之一；只用於顯示，不影響提醒、新鮮度與清理的判斷（BR-35）''']
   remind_from string [not null, note: '開始提醒日，YYYY-MM-DD；系統計算，見跨屬性不變條件']
   management_expired_on string [not null, note: '管理清理期限，YYYY-MM-DD；= placed_on + 新增當時的 FridgeSetting.max_storage_days；新增後不再改變（管理員修改最長存放天數只影響之後新增的物品，BR-22）；今天大於等於此日期時，管理員即可清理（即使未過期）；看板回傳給所有人（BR-23）']
-  item_photo string [null, note: '物品照片，新增時必填，一張；對應 VARCHAR(255) NULL；取走或清理滿 30 天後由照片清理作業刪除實際檔案並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；新增物品時上傳；沿用辨識時的照片時，由前端重新上傳同一份檔案（系統不保留辨識用的照片）']
-  location_photo string [null, note: '位置照片，選填，一張，顯示物品放在冰箱哪一格；對應 VARCHAR(255) NULL；取走或清理滿 30 天後刪除並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；可見範圍：只有物品主人（擁有者金鑰）與管理員（管理金鑰）看得到，其他人查詢看板時不回傳；由後端依身分授權決定（BR-23）']
+  item_photo string [null, note: '物品照片的儲存位置，新增時必填，一張；對應 VARCHAR(255) NULL；不直接回傳給前端，API 回應改為照片 API 路徑 /items/{id}/photos/item（spec.md 2.6.4）；取走或清理滿 30 天後由照片清理作業刪除實際檔案並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；新增物品時上傳；沿用辨識時的照片時，由前端重新上傳同一份檔案（系統不保留辨識用的照片）']
+  location_photo string [null, note: '位置照片的儲存位置，選填，一張，顯示物品放在冰箱哪一格；對應 VARCHAR(255) NULL；API 回應為照片 API 路徑 /items/{id}/photos/location；取走或清理滿 30 天後刪除並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；可見範圍：只有物品主人（擁有者金鑰）與管理員（管理金鑰）看得到，其他人查詢看板時不回傳；由後端依身分授權決定（BR-23）']
   remark string [null, note: '''備註，選填，用於區分同一主人外觀相同的物品（例如「左邊那盒」）；新增時可填，住戶可修正，修正為空字串或只有空白時清除備註；依序 NFC 正規化 → 去除前後空白 → 檢查與儲存；最多 30 字（以 Unicode 字元數計算）；字元白名單同 name；可見範圍同 location_photo：只有物品主人與管理員看得到（BR-23）''']
   status string [not null, note: '''物品狀態，值為 in_fridge（冰箱中）、taken（已取走）、cleared（已清理）之一；新增後初始為 in_fridge；看板上 taken、cleared 的物品訪客不能查詢，住戶只能查到自己的（BR-16）''']
   taken_at string [null, note: '取走時間，ISO 8601；狀態變為 taken 時記錄；只有物品主人與管理員看得到（BR-23）']
