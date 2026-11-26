@@ -1,0 +1,19 @@
+# 系統檔
+.DS_Store
+
+# 環境變數與金鑰（不可上傳）
+.env
+.env.*
+
+# Python 快取
+__pycache__/
+
+# 個人筆記與工具（不屬於繳交內容）
+notes/
+tools/
+
+# Claude Code 工作紀錄
+.claude/
+
+# 規格流程用的 prompts（只上傳產出的 spec/；過程摘要寫進 docs/05-ai-collaboration.md）
+prompts/
