@@ -11,13 +11,36 @@
 | 原則 | 說明 |
 |---|---|
 | 以資源命名 | Path 使用名詞複數（`/items`、`/residents`），動作由 HTTP Method 表達 |
-| 動作也是資源 | 「取走」「清理」「辨識」是會改變狀態或產生結果的處理請求，以 `POST /takeouts`、`POST /clearances`、`POST /recognitions` 表示，不使用 `/items/{id}/take` 這類動詞路徑 |
+| 動作也是資源 | 「取走」「清理」「辨識」是會改變狀態或產生結果的處理請求，以 `POST /takeouts`、`POST /clearances`、`POST /recognitions` 表示，不使用 `/items/{id}/take` 這類動詞路徑（見第 1.1 節） |
 | 修改用 `PATCH` | 修正物品、修改設定都只送出要變更的欄位，沒帶的欄位不變更 |
 | 版本前綴 | 所有 API 都在 `/api/v1` 之下；本文件的 Path 一律省略前綴，例如 `/items` 即 `/api/v1/items` |
 | 不做登入 | 以 Header 傳送金鑰辨識身分（第 3.2 節），沒有 Session、Cookie 或 Token 交換 API |
 | 錯誤可程式判斷 | 錯誤回應一律附穩定的 `code`，前端依 `code` 決定處理方式，`message` 只給使用者看 |
 
 **規模說明**：作業建議 2～4 條 API，本設計共 11 條。核心流程只用到 #2、#3、#4、#7、#6（第 5 節）；其餘來自「不登入但仍要區分使用者」（#1）、規格釐清中新增的批次清理（#8）與最長存放天數設定（#9）、保護位置照片可見範圍的照片 API（#10），以及管理員查看設定與在新裝置驗證管理金鑰的 #11。取捨過程見 [`05-ai-collaboration.md`](05-ai-collaboration.md)。
+
+### 1.1 資源（Resources）
+
+每個 Path 都是名詞，但不一定對應一張資料表。依「這個名詞代表什麼、有沒有被儲存」分為五種：
+
+| 種類 | 判斷方式 | 資源 | Path | Method | 對應的 Entity（docs/04） |
+|---|---|---|---|---|---|
+| 主要資源 | 有自己的資料表，可以建立、查詢 | Resident | `/residents` | POST | Resident |
+| | | Item | `/items`（Collection）、`/items/{itemId}`（Item） | POST、GET；PATCH | FoodItem |
+| 子資源 | 屬於某個主要資源，以路徑表達從屬關係 | Photo | `/items/{itemId}/photos/{kind}` | GET | FoodItem 的 `item_photo`、`location_photo` |
+| 單一資源 | 全系統只有一個，Path 沒有 ID | Setting | `/settings` | GET、PATCH | FridgeSetting（固定一筆） |
+| 衍生資源 | 不儲存，每次查詢依規則從其他資料計算 | Reminder | `/reminders` | GET | 由 FoodItem 依提醒條件篩選 |
+| 處理請求資源 | 以 POST 送出一筆「請求」，結果記錄在其他資源上或不保存，因此回 200 而不是 201 | Recognition | `/recognitions` | POST | 不保存結果；只寫入計數用的 RecognitionRequest |
+| | | Takeout | `/takeouts` | POST | 結果記錄在 FoodItem 的 `taken_at` |
+| | | Clearance | `/clearances` | POST | 結果記錄在 FoodItem 的 `cleared_at`、`cleared_by` |
+
+**處理請求資源的設計理由**：
+
+1. **Path 仍是名詞**：`/takeouts` 是「取走請求」的集合，不是 `/items/{id}/take` 這種把動作寫進 Path 的寫法。v0.4 曾用 `/items/{itemId}/take`，v0.7 改為 `/takeouts`，原因就是不把動作放進 Path。
+2. **不用 `PATCH /items/{itemId}` 修改 `status`**：取走、清理與修正的權限不同（修正與取走限主人、清理限管理員），前置條件不同（清理須為可清理的物品），並行衝突的處理不同（後到的取走回 409、後到的清理列入略過清單），清理還需要一次處理多個物品。分成獨立的資源，每條 API 只負責一種操作，權限與 Schema 都比較清楚。
+3. **回 200 而不是 201**：這三條沒有建立新的、可以查詢的資源，所以不回 201，也不附 `Location`。
+
+**沒有提供的操作**：Item 沒有 `GET /items/{itemId}` 與 `DELETE`、Resident 沒有 `GET`，理由見第 2 節「沒有設計的 API」。
 
 ## 2. API 總覽
 

@@ -72,7 +72,44 @@ flowchart LR
 - **Server**：RESTful API，所有路徑在 `/api/v1` 之下，共 11 條。以 HTTP Method 表達動作，以狀態碼表達結果；錯誤一律回傳可程式判斷的 `code`。
 - **不做登入**：住戶以「擁有者金鑰」、管理員以「管理金鑰」辨識身分；沒有附金鑰就是訪客。
 
-一次 HTTP 往返的例子：住戶查看提醒清單。
+### 一次 HTTP 往返：登記標籤（POST）
+
+住戶第一次使用時，前端（Client）把標籤送給 ChillTag API（Server），Server 建立住戶並回傳擁有者金鑰。
+
+```http
+POST /api/v1/residents HTTP/1.1
+Host: chilltag.example
+Content-Type: application/json
+
+{ "label": "305-小林" }
+```
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "id": 7,
+  "label": "305-小林",
+  "owner_key": "Jq3x8Kd0vR2mT9wY4bN6cF1hL5pS7uA0eG2iK4oM6qU"
+}
+```
+
+| HTTP 的組成 | 在這個例子中 | 說明 |
+|---|---|---|
+| Base URL | `https://chilltag.example/api/v1` | 所有 API 的共同前綴 |
+| Path | `/residents` | 要操作的資源（名詞複數） |
+| 完整 URL | `https://chilltag.example/api/v1/residents` | Base URL ＋ Path |
+| Method | `POST` | 要做的動作：建立 |
+| Endpoint | `POST /residents` | API 文件以 Method ＋ Path 表示一個操作 |
+| Header | `Content-Type: application/json` | 描述這次請求：Body 是 JSON |
+| Request Body | `{ "label": "305-小林" }` | Client 要交給 Server 的資料 |
+| Status Code | `201 Created` | 處理結果：成功建立一筆新資源 |
+| Response Body | `id`、`label`、`owner_key` | Server 回傳的資料；`owner_key` 只出現這一次 |
+
+### 再看一次：查看提醒清單（GET，帶金鑰）
+
+之後的請求，前端把擁有者金鑰放在 `X-Owner-Key` Header，Server 依金鑰辨識是哪一位住戶。GET 只讀取資料，沒有 Request Body。
 
 ```http
 GET /api/v1/reminders HTTP/1.1
@@ -103,6 +140,19 @@ Content-Type: application/json
     }
   ]
 }
+```
+
+### 不同的 Client 呼叫同一個 API
+
+瀏覽器中的前端是 Client，curl 也可以扮演 Client，送出同樣的請求：
+
+```bash
+curl -X POST https://chilltag.example/api/v1/residents \
+  -H "Content-Type: application/json" \
+  -d '{"label": "305-小林"}'
+
+curl https://chilltag.example/api/v1/reminders \
+  -H "X-Owner-Key: <登記時取得的擁有者金鑰>"
 ```
 
 金鑰無效時回 `401 INVALID_KEY`，沒有附金鑰時回 `403 KEY_REQUIRED`。各 API 的狀態碼與錯誤代碼見 [`docs/02-api-design.md`](docs/02-api-design.md)。

@@ -38,19 +38,19 @@ servers:
 
 tags:
   - name: Residents
-    description: 登記標籤、取得擁有者金鑰（FR-01）
+    description: 主要資源，對應 Resident。登記標籤、取得擁有者金鑰（FR-01）
   - name: Recognitions
-    description: 包裝照片辨識草稿（FR-02，亮點）
+    description: 處理請求資源。上傳包裝照片取得辨識草稿，不建立物品、不保存結果（FR-02，亮點）
   - name: Items
-    description: 新增、看板、修正物品與讀取照片（FR-03、04、05、07、09）
+    description: 主要資源，對應 FoodItem；照片為其子資源。新增、看板、修正物品與讀取照片（FR-03、04、05、07、09）
   - name: Takeouts
-    description: 標記已取走（FR-09）
+    description: 處理請求資源。標記已取走，結果記錄在物品的 taken_at，不另建資源（FR-09）
   - name: Reminders
-    description: 住戶的提醒清單（FR-06）
+    description: 衍生資源。住戶的提醒清單，依物品資料即時計算，不儲存（FR-06）
   - name: Clearances
-    description: 管理員清理物品（FR-08）
+    description: 處理請求資源。管理員批次清理物品，結果記錄在物品的 cleared_at、cleared_by，不另建資源（FR-08）
   - name: Settings
-    description: 查看與修改冰箱設定（FR-10）
+    description: 單一資源，對應 FridgeSetting（全系統一筆，Path 沒有 ID）。查看與修改冰箱設定（FR-10）
 
 paths:
   /residents:
@@ -761,7 +761,7 @@ paths:
         - `max_storage_days` 與 `updated_by` 皆必填，缺少任一欄位回 400 `MISSING_REQUIRED_FIELD`；
           欄位存在但值不合規定時回 422（`INVALID_MAX_STORAGE_DAYS`、`INVALID_TEXT`）。
         - 改為與目前相同的值時回 200，但不更新 `updated_at` 與 `updated_by`。
-        - 沒有 `GET /settings`：看板回應已附 `max_storage_days`。
+        - 要查看目前的設定與修改紀錄而不修改，使用 `GET /settings`；看板只回傳 `max_storage_days`。
 
         對應：FR-10；BR-05、22。
       security:

@@ -3,6 +3,7 @@
 > 狀態：**Design Only**。
 > 依據：[`spec.md`](../spec.md) v0.8、資料模型 [`spec/erm.dbml`](../spec/erm.dbml)、功能模型 [`spec/features/`](../spec/features/)。本文件與規格不一致時，以規格為準。
 > 本文件描述「系統要做什麼、遵守哪些規則、怎樣算完成」；API 路徑、HTTP 狀態碼與錯誤代碼見 [`02-api-design.md`](02-api-design.md)，資料表與分層架構見 [`04-architecture-data-model.md`](04-architecture-data-model.md)。
+> 非功能需求（NFR-01～08：辨識服務可替換與逾時、金鑰傳輸、照片處理與隱私、輸入驗證、分層架構、資料一致性、金鑰保存）見 [`spec.md`](../spec.md) 第 7 節。
 
 ---
 
