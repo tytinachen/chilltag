@@ -1,4 +1,5 @@
 # 來源：FR-02、BR-03、BR-06、BR-07、BR-09、BR-21、BR-31、BR-33、BR-34、4.6 節、NFR-02、NFR-04、情境一
+# 照片表格的 size_mb 以 MiB 計（1 MiB = 1,048,576 bytes），5 即 5,242,880 bytes；照片處理流程見 spec.md 4.13 節
 # recognition_failed 表示是否辨識失敗；失敗原因與 HTTP 狀態碼的對應見 spec.md 2.4 節
 # 「辨識次數」以辨識請求紀錄（RecognitionRequest）計算，不保存照片或辨識結果
 Feature: 辨識包裝照片
@@ -66,10 +67,10 @@ Feature: 辨識包裝照片
       Then 操作失敗
       And 辨識服務被呼叫的次數為 0
 
-  Rule: 辨識照片不可超過 5 MB，不符合時不呼叫辨識服務
+  Rule: 辨識照片不可超過 5 MiB，不符合時不呼叫辨識服務
     # 來源：BR-09；釐清：辨識包裝照片_辨識照片是否也受格式與大小限制
 
-    Example: 剛好 5 MB 的照片可以辨識
+    Example: 剛好 5 MiB 的照片可以辨識
       Given 辨識服務對照片 "剛好5MB照" 回傳以下結果：
         | suggested_name | label_expires_on |
         | 鮮奶           | 2026-11-14       |
@@ -78,7 +79,7 @@ Feature: 辨識包裝照片
         | suggested_name | recognition_failed |
         | 鮮奶           | false              |
 
-    Example: 超過 5 MB 的照片無法辨識
+    Example: 超過 5 MiB 的照片無法辨識
       When 住戶 "305-小林" 上傳照片 "超過5MB照" 進行辨識
       Then 操作失敗
       And 辨識服務被呼叫的次數為 0
@@ -88,6 +89,46 @@ Feature: 辨識包裝照片
 
     Example: 辨識鮮奶包裝
       Given 辨識服務對照片 "鮮奶包裝照" 回傳以下結果：
+        | suggested_name | label_expires_on |
+        | 鮮奶           | 2026-11-14       |
+      When 住戶 "305-小林" 上傳照片 "鮮奶包裝照" 進行辨識
+      Then 回傳的辨識草稿如下：
+        | suggested_name | label_expires_on | date_detected | recognition_failed |
+        | 鮮奶           | 2026-11-14       | true          | false              |
+
+  Rule: 辨識服務回傳不合規的名稱或無效的日期時，草稿中對應的值為空
+    # 來源：spec.md 4.6 節；辨識服務的回傳值須先驗證，才放進 API 回應；表格中空白表示該值為空（null）
+
+    Example: 建議名稱含表情符號時為空
+      Given 辨識服務對照片 "鮮奶包裝照" 回傳以下結果：
+        | suggested_name | label_expires_on |
+        | 鮮奶🥛         | 2026-11-14       |
+      When 住戶 "305-小林" 上傳照片 "鮮奶包裝照" 進行辨識
+      Then 回傳的辨識草稿如下：
+        | suggested_name | label_expires_on | date_detected | recognition_failed |
+        |                | 2026-11-14       | true          | false              |
+
+    Example: 建議名稱超過 30 字時為空，不截斷
+      Given 辨識服務對照片 "鮮奶包裝照" 回傳以下結果：
+        | suggested_name                  | label_expires_on |
+        | 全脂鮮奶全脂鮮奶全脂鮮奶全脂鮮奶全脂鮮奶全脂鮮奶全脂鮮奶全脂鮮 | 2026-11-14       |
+      When 住戶 "305-小林" 上傳照片 "鮮奶包裝照" 進行辨識
+      Then 回傳的辨識草稿如下：
+        | suggested_name | label_expires_on | date_detected | recognition_failed |
+        |                | 2026-11-14       | true          | false              |
+
+    Example: 到期日不是存在的日期時為空，且視為沒有讀到日期
+      Given 辨識服務對照片 "鮮奶包裝照" 回傳以下結果：
+        | suggested_name | label_expires_on |
+        | 鮮奶           | 2026-02-30       |
+      When 住戶 "305-小林" 上傳照片 "鮮奶包裝照" 進行辨識
+      Then 回傳的辨識草稿如下：
+        | suggested_name | label_expires_on | date_detected | recognition_failed |
+        | 鮮奶           |                  | false         | false              |
+
+    Example: 到期日早於今天仍照常回傳
+      Given 今天是 "2026-11-20"
+      And 辨識服務對照片 "鮮奶包裝照" 回傳以下結果：
         | suggested_name | label_expires_on |
         | 鮮奶           | 2026-11-14       |
       When 住戶 "305-小林" 上傳照片 "鮮奶包裝照" 進行辨識

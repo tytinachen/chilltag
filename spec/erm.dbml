@@ -1,9 +1,9 @@
-// ChillTag 資料模型（來源：spec.md v0.5 第 4 節，及 .clarify/resolved/ 釐清紀錄）
+// ChillTag 資料模型（來源：spec.md v0.8 第 4 節，及 .clarify/resolved/ 釐清紀錄）
 // 日期欄位以 Asia/Taipei 時區計算，嚴格使用 YYYY-MM-DD 格式且須為存在的日曆日期；時間戳記欄位為 ISO 8601（4.7 節）
 
 Table Resident {
   id long [pk, note: '住戶 ID，系統產生']
-  label string [unique, not null, note: '標籤，房號＋稱呼，例如 305-小林；不檢查房號格式；依序 NFC 正規化 → 去除前後空白（全空白視為空字串）→ 檢查與儲存；長度 2～20 字（以 Unicode 字元數計算）；只能包含中文字、半形英文字母 A–Z／a–z、半形數字 0–9、空格與「-」（全形英數不轉換、視為不合法；不接受 emoji、顏文字、控制字元及其他符號；由後端驗證）；正規化後、英文字母轉小寫比對，在系統內不可重複，資料庫須對正規化後的值設唯一性約束（BR-01；重複時登記失敗並回應 LABEL_TAKEN，BR-39）；儲存與顯示保留使用者輸入的大小寫']
+  label string [unique, not null, note: '標籤，房號＋稱呼，例如 305-小林；不檢查房號格式；依序 NFC 正規化（不執行 NFKC）→ 去除前後的 Unicode 空白字元（全空白視為空字串）→ 將連續的半形空格合併為一個 → 檢查與儲存（4.9 節）；中文字指 Unicode Script=Han（含擴充區）；長度 2～20 字（以 Unicode 字元數計算）；只能包含中文字、半形英文字母 A–Z／a–z、半形數字 0–9、空格與「-」（全形英數不轉換、視為不合法；不接受 emoji、顏文字、控制字元及其他符號；由後端驗證）；正規化後、英文字母轉小寫比對，在系統內不可重複，資料庫須對正規化後的值設唯一性約束（BR-01；重複時登記失敗並回應 LABEL_TAKEN，BR-39）；儲存與顯示保留使用者輸入的大小寫']
   owner_key_hash string [not null, note: '擁有者金鑰的 SHA-256 雜湊值；金鑰由伺服器以 CSPRNG 產生 32 bytes、Base64URL 無填充（43 字元）；系統只保存雜湊值，金鑰原文只在登記時回傳一次，不能再查詢（BR-02）；金鑰沒有到期機制；「金鑰無效」指系統查不到該金鑰的雜湊值（例如打錯、資料重建）；同一把金鑰可在多個裝置使用（BR-37）；遺失後不提供重新發放，管理員也不能讀取或還原原金鑰；原標籤仍被占用，該住戶的物品依到期日與管理清理期限處理']
   registered_at string [not null, note: '登記時間，ISO 8601，系統記錄']
 
@@ -23,8 +23,8 @@ Table FoodItem {
   expiry_source string [not null, note: '''到期日來源，值為 label（包裝標示）、manual（手動填寫）、type_default（類型預設）之一；只用於顯示，不影響提醒、新鮮度與清理的判斷（BR-35）''']
   remind_from string [not null, note: '開始提醒日，YYYY-MM-DD；系統計算，見跨屬性不變條件']
   management_expired_on string [not null, note: '管理清理期限，YYYY-MM-DD；= placed_on + 新增當時的 FridgeSetting.max_storage_days；新增後不再改變（管理員修改最長存放天數只影響之後新增的物品，BR-22）；今天大於等於此日期時，管理員即可清理（即使未過期）；看板回傳給所有人（BR-23）']
-  item_photo string [null, note: '物品照片的儲存位置，新增時必填，一張；對應 VARCHAR(255) NULL；不直接回傳給前端，API 回應改為照片 API 路徑 /items/{id}/photos/item（spec.md 2.6.4）；取走或清理滿 30 天後由照片清理作業刪除實際檔案並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；新增物品時上傳；沿用辨識時的照片時，由前端重新上傳同一份檔案（系統不保留辨識用的照片）']
-  location_photo string [null, note: '位置照片的儲存位置，選填，一張，顯示物品放在冰箱哪一格；對應 VARCHAR(255) NULL；API 回應為照片 API 路徑 /items/{id}/photos/location；取走或清理滿 30 天後刪除並設為 null（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），不超過 5 MB（含）（BR-09）；可見範圍：只有物品主人（擁有者金鑰）與管理員（管理金鑰）看得到，其他人查詢看板時不回傳；由後端依身分授權決定（BR-23）']
+  item_photo string [null, note: '物品照片的儲存位置，新增時必填，一張；對應 VARCHAR(255) NULL；不直接回傳給前端，API 回應改為照片 API 路徑 /items/{id}/photos/item（spec.md 2.6.4）；取走或清理滿 30 天後，由照片清理作業在同一交易中設為 null 並新增 PhotoDeletionTask，之後再刪除實際檔案（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），上傳的檔案不超過 5,242,880 bytes（5 MiB，含）；儲存的是移除中繼資料並重新編碼後的結果（BR-09、4.13 節）；新增物品時上傳；沿用辨識時的照片時，由前端重新上傳同一份檔案（系統不保留辨識用的照片）']
+  location_photo string [null, note: '位置照片的儲存位置，選填，一張，顯示物品放在冰箱哪一格；對應 VARCHAR(255) NULL；API 回應為照片 API 路徑 /items/{id}/photos/location；取走或清理滿 30 天後設為 null 並新增 PhotoDeletionTask，之後再刪除實際檔案（BR-36）；格式為 JPEG 或 PNG（依實際檔案內容與 MIME Type 判斷，不只看副檔名），上傳的檔案不超過 5,242,880 bytes（5 MiB，含）；儲存的是移除中繼資料並重新編碼後的結果（BR-09、4.13 節）；可見範圍：只有物品主人（擁有者金鑰）與管理員（管理金鑰）看得到，其他人查詢看板時不回傳；由後端依身分授權決定（BR-23）']
   remark string [null, note: '''備註，選填，用於區分同一主人外觀相同的物品（例如「左邊那盒」）；新增時可填，住戶可修正，修正為空字串或只有空白時清除備註；依序 NFC 正規化 → 去除前後空白 → 檢查與儲存；最多 30 字（以 Unicode 字元數計算）；字元白名單同 name；可見範圍同 location_photo：只有物品主人與管理員看得到（BR-23）''']
   status string [not null, note: '''物品狀態，值為 in_fridge（冰箱中）、taken（已取走）、cleared（已清理）之一；新增後初始為 in_fridge；看板上 taken、cleared 的物品訪客不能查詢，住戶只能查到自己的（BR-16）''']
   taken_at string [null, note: '取走時間，ISO 8601；狀態變為 taken 時記錄；只有物品主人與管理員看得到（BR-23）']
@@ -58,7 +58,8 @@ Table FoodItem {
   9. management_expired_on = placed_on + 新增當時的 FridgeSetting.max_storage_days，新增後不再改變（BR-22）。
   10. food_type = packaged 時，新增與修正的 expires_on <= 今天（Asia/Taipei）加 3 年（日曆日期；2/29 加 3 年遇非閏年取 2/28）（BR-11）。
   11. 照片保留（BR-36）：status = in_fridge 持續保留；status = taken 自 taken_at 起、status = cleared 自 cleared_at 起滿 30 天（30 × 24 小時）後，
-      照片清理作業先刪除實際檔案，成功後才將 item_photo、location_photo 設為 null；刪除失敗則欄位維持原值，下次作業重試。
+      照片清理作業在同一個交易中將 item_photo、location_photo 設為 null，並為每個照片檔案新增一筆 PhotoDeletionTask；
+      提交後看板與照片 API 立即不再提供照片。之後依 PhotoDeletionTask 刪除實際檔案，失敗則保留紀錄、下次重試（4.12 節）。
       文字紀錄（名稱、日期、取走／清理時間等）保留。與提醒清單的 168 小時互不取代。
 
   新鮮度（freshness，不儲存；每次查詢依「今天」計算，只適用於 status = in_fridge；4.4 節）：
@@ -85,6 +86,7 @@ Table FridgeSetting {
 
   Note: '''
   冰箱設定：保存管理員可調整的最長存放天數，用於計算新增物品的 FoodItem.management_expired_on。
+  看板只回傳 max_storage_days；含 updated_at、updated_by 的完整設定只有管理員能以 GET /settings 查看（FR-10）。
   與其他實體無外鍵關聯（全系統單一一筆）。
   '''
 }
@@ -120,5 +122,26 @@ Table RecognitionDailyCount {
   '''
 }
 
+Table PhotoDeletionTask {
+  id long [pk, note: '待刪除照片紀錄 ID，系統產生']
+  food_item_id long [not null, note: '照片所屬的物品 ID，供追蹤']
+  photo_kind string [not null, note: '照片種類，值為 item（物品照片）或 location（位置照片）']
+  storage_key string [not null, note: '要刪除的照片檔案儲存位置；由伺服器產生且不重複使用，刪除時不會影響其他物品的照片']
+  enqueued_at string [not null, note: '加入待刪除的時間，ISO 8601；與清空 FoodItem 照片欄位在同一個交易中寫入']
+  attempts int [not null, default: 0, note: '刪除嘗試次數；每次嘗試時加一，供監看長期失敗的紀錄']
+  last_attempt_at string [null, note: '最後一次嘗試刪除的時間，ISO 8601；尚未嘗試時為空']
+  completed_at string [null, note: '實際檔案刪除成功的時間，ISO 8601；為空表示尚待刪除。檔案已不存在也視為成功，因此作業可重複執行']
+
+  Note: '''
+  待刪除照片（Outbox）：照片清理作業使用的技術資料表，讓「不再提供照片」與「刪除實際檔案」分開（BR-36、4.12 節）。
+  關聯：PhotoDeletionTask N:1 FoodItem
+  流程：
+  1. 交易中將滿 30 天物品的照片欄位設為 null，並為每個照片檔案新增一筆本紀錄；提交後照片即不再提供。
+  2. 作業依 completed_at 為空的紀錄刪除實際檔案；成功記錄 completed_at，失敗則更新 attempts、last_attempt_at，下次重試。
+  已完成的紀錄可保留供稽核或清除，屬實作的資料清理策略。
+  '''
+}
+
 Ref: FoodItem.owner_id > Resident.id // 多對一：一位住戶有多個物品
 Ref: RecognitionRequest.resident_id > Resident.id // 多對一：一位住戶有多筆辨識請求紀錄
+Ref: PhotoDeletionTask.food_item_id > FoodItem.id // 多對一：一個物品最多有兩筆待刪除照片紀錄（物品照片、位置照片）

@@ -1,4 +1,5 @@
 # 來源：FR-03、FR-05、BR-03、BR-07、BR-09、BR-10、BR-11、4.3 節、4.5 節、情境一
+# 照片表格的 size_mb 以 MiB 計（1 MiB = 1,048,576 bytes），5 即 5,242,880 bytes；照片處理流程見 spec.md 4.13 節
 # 表格中空白欄位表示未提供該欄位；以 "" 包住的值表示原樣字串（含前後空白）；字串中的 \t 表示 Tab 控制字元（U+0009）
 # \uXXXX 表示該碼位的 Unicode 字元（茶 為相容字元「茶」，NFC 後為 U+8336「茶」）；長度以 Unicode 字元數計算
 # 失敗原因與 HTTP 狀態碼的對應見 spec.md 2.4 節
@@ -294,10 +295,59 @@ Feature: 新增包裝食品
         | 鮮奶 | 2026-11-14 | 2026-11-07 | 偽裝照     |                |
       Then 操作失敗
 
-  Rule: 照片不可超過 5 MB
+  Rule: 儲存的照片已移除中繼資料並重新編碼
+    # 來源：BR-09、NFR-04、spec.md 4.13 節；依 EXIF 方向轉正後以原格式重新編碼，不保留 GPS、拍攝時間、裝置資訊與內嵌縮圖
+
+    Example: 含 GPS 與拍攝時間的照片，儲存後不含中繼資料
+      Given 住戶準備了以下照片：
+        | photo    | format | size_mb | metadata                       | orientation |
+        | 含定位照 | JPEG   | 3       | GPS、拍攝時間、裝置型號、縮圖 | 旋轉 90 度  |
+      When 住戶 "305-小林" 新增包裝食品：
+        | name | expires_on | placed_on  | item_photo | location_photo |
+        | 鮮奶 | 2026-11-14 | 2026-11-07 | 含定位照   |                |
+      Then 儲存的物品照片格式為 "JPEG"
+      And 儲存的物品照片不含任何中繼資料
+      And 儲存的物品照片已依方向轉正
+
+    Example: 重新編碼後超過 5 MiB 時由系統壓縮，新增仍成功
+      Given 住戶準備了以下照片：
+        | photo      | format | size_mb | size_after_reencode_mb |
+        | 高畫質照   | PNG    | 4.9     | 5.4                    |
+      When 住戶 "305-小林" 新增包裝食品：
+        | name | expires_on | placed_on  | item_photo | location_photo |
+        | 鮮奶 | 2026-11-14 | 2026-11-07 | 高畫質照   |                |
+      Then 系統中的物品如下：
+        | name | item_photo |
+        | 鮮奶 | 高畫質照   |
+      And 儲存的物品照片大小不超過 5 MiB
+
+  Rule: 照片尺寸不可超過長邊 16,384 px 或總像素 50,000,000
+    # 來源：BR-09、spec.md 4.13 節；先讀取影像標頭判斷尺寸，避免解壓縮炸彈
+
+    Example: 總像素超過上限的照片無法新增
+      Given 住戶準備了以下照片：
+        | photo    | format | size_mb | width | height |
+        | 巨幅照   | PNG    | 1       | 10000 | 6000   |
+      When 住戶 "305-小林" 新增包裝食品：
+        | name | expires_on | placed_on  | item_photo | location_photo |
+        | 鮮奶 | 2026-11-14 | 2026-11-07 | 巨幅照     |                |
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_IMAGE"
+
+    Example: 0 byte 的照片無法新增
+      Given 住戶準備了以下照片：
+        | photo  | format | size_mb |
+        | 空檔照 | JPEG   | 0       |
+      When 住戶 "305-小林" 新增包裝食品：
+        | name | expires_on | placed_on  | item_photo | location_photo |
+        | 鮮奶 | 2026-11-14 | 2026-11-07 | 空檔照     |                |
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_IMAGE"
+
+  Rule: 照片不可超過 5 MiB
     # 來源：BR-09
 
-    Example: 剛好 5 MB 的照片可以新增
+    Example: 剛好 5 MiB 的照片可以新增
       When 住戶 "305-小林" 新增包裝食品：
         | name | expires_on | placed_on  | item_photo | location_photo |
         | 鮮奶 | 2026-11-14 | 2026-11-07 | 剛好5MB照  |                |
@@ -305,13 +355,13 @@ Feature: 新增包裝食品
         | name | item_photo |
         | 鮮奶 | 剛好5MB照  |
 
-    Example: 超過 5 MB 的物品照片無法新增
+    Example: 超過 5 MiB 的物品照片無法新增
       When 住戶 "305-小林" 新增包裝食品：
         | name | expires_on | placed_on  | item_photo | location_photo |
         | 鮮奶 | 2026-11-14 | 2026-11-07 | 超過5MB照  |                |
       Then 操作失敗
 
-    Example: 超過 5 MB 的位置照片無法新增
+    Example: 超過 5 MiB 的位置照片無法新增
       When 住戶 "305-小林" 新增包裝食品：
         | name | expires_on | placed_on  | item_photo | location_photo |
         | 鮮奶 | 2026-11-14 | 2026-11-07 | 鮮奶照     | 超過5MB照      |
@@ -411,6 +461,14 @@ Feature: 新增包裝食品
         | name | expires_on | placed_on  | item_photo | location_photo |
         | 鮮奶 | 2026-11-14 | 2026/11/07 | 鮮奶照     |                |
       Then 操作失敗
+
+    Example: 包裝標示到期日格式錯誤無法新增
+      # 2.6.2：label_expires_on 與其他日期欄位相同，格式錯誤回 INVALID_DATE_FORMAT
+      When 住戶 "305-小林" 新增包裝食品：
+        | name | expires_on | label_expires_on | placed_on  | item_photo | location_photo |
+        | 鮮奶 | 2026-11-14 | 2026/11/14       | 2026-11-07 | 鮮奶照     |                |
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_DATE_FORMAT"
 
   Rule: 包裝食品的到期日不可晚於今天加 3 年（以日曆日期計算）
     # 來源：BR-11；v0.5；「今天」以 Asia/Taipei 計算；只適用於包裝食品

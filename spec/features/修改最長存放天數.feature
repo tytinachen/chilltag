@@ -1,4 +1,5 @@
 # 來源：FR-10、BR-05、BR-22、BR-31；釐清：FoodItem_是否限制物品的最長存放天數、FridgeSetting_是否記錄最長存放天數的修改者與修改時間
+# 照片表格的 size_mb 以 MiB 計（1 MiB = 1,048,576 bytes），5 即 5,242,880 bytes；照片處理流程見 spec.md 4.13 節
 # 以 "" 包住的值表示原樣字串（含前後空白）；失敗原因與 HTTP 狀態碼的對應見 spec.md 2.4 節
 Feature: 修改最長存放天數
   管理員填寫操作者名稱並修改最長存放天數 N（預設 30 天）；系統記錄最後修改時間與操作者名稱。
@@ -154,3 +155,18 @@ Feature: 修改最長存放天數
       Then 系統中的物品如下：
         | name | placed_on  | management_expired_on |
         | 醬料 | 2026-11-10 | 2026-11-24            |
+
+  Rule: 最長存放天數與操作者名稱都必須提供
+    # 來源：BR-05、2.6.2；缺少欄位回 MISSING_REQUIRED_FIELD，欄位存在但值不合規定時依對應的 422 處理
+
+    Example: 未提供最長存放天數時無法修改
+      When 管理員以操作者名稱 "舍監王小姐" 修改設定，未提供最長存放天數
+      Then 操作失敗
+      And 失敗原因代碼為 "MISSING_REQUIRED_FIELD"
+      And 最長存放天數為 30 天
+
+    Example: 未提供操作者名稱時無法修改
+      When 管理員將最長存放天數改為 14 天，未提供操作者名稱
+      Then 操作失敗
+      And 失敗原因代碼為 "MISSING_REQUIRED_FIELD"
+      And 最長存放天數為 30 天

@@ -48,6 +48,16 @@ Feature: 查詢冰箱看板
       Given 今天是 "2026-11-07"
       When 同時附上擁有者金鑰與管理金鑰的使用者查詢冰箱看板
       Then 操作失敗
+      And 失敗原因代碼為 "CONFLICTING_CREDENTIALS"
+
+  Rule: 同一種金鑰 Header 重複提供時操作失敗
+    # 來源：BR-31、spec.md 2.6.1；後端須檢查原始 Header 清單，不能只讀取其中一個值
+
+    Example: 重複附上兩個擁有者金鑰查詢
+      Given 今天是 "2026-11-07"
+      When 附上兩個擁有者金鑰 Header 的使用者查詢冰箱看板
+      Then 操作失敗
+      And 失敗原因代碼為 "CONFLICTING_CREDENTIALS"
 
   Rule: 管理清理期限與管理清理期限狀態回傳給所有人
     # 來源：BR-23；v0.4 公開（取代釐清：查詢冰箱看板_看板是否回傳管理清理期限、查詢冰箱看板_看板是否回傳管理清理期限狀態）
@@ -154,6 +164,34 @@ Feature: 查詢冰箱看板
         | freshness | owner_label | status | clearable |
         |           |             | taken  | true      |
       Then 操作因權限不足而失敗
+
+    Example: 訪客重複傳送狀態，只要其中一個是歷史狀態就先因權限不足而失敗
+      # spec.md 2.6.6：權限檢查先於重複參數檢查
+      Given 今天是 "2026-11-28"
+      When 訪客以 Query "status=in_fridge&status=taken" 查詢冰箱看板
+      Then 操作因權限不足而失敗
+      And 失敗原因代碼為 "HISTORY_FORBIDDEN"
+
+  Rule: 同一個 Query 參數重複提供或使用未定義的參數時操作失敗
+    # 來源：BR-25、spec.md 2.6.6；有權限者重複傳送歷史狀態也屬重複參數
+
+    Example: 住戶重複傳送狀態
+      Given 今天是 "2026-11-28"
+      When 住戶 "305-小林" 以 Query "status=taken&status=cleared" 查詢冰箱看板
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_PARAMETER"
+
+    Example: 訪客重複傳送冰箱中狀態
+      Given 今天是 "2026-11-28"
+      When 訪客以 Query "status=in_fridge&status=in_fridge" 查詢冰箱看板
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_PARAMETER"
+
+    Example: 使用未定義的參數
+      Given 今天是 "2026-11-28"
+      When 訪客以 Query "fresh=expired" 查詢冰箱看板
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_PARAMETER"
 
   Rule: 住戶以狀態 taken 或 cleared 篩選時，結果只包含自己的物品
     # 來源：BR-16、BR-24；釐清：查詢冰箱看板_是否限制其他住戶已取走或已清理物品的可見資訊
@@ -638,6 +676,19 @@ Feature: 查詢冰箱看板
         |           |             | cleared | true      |
       Then 回傳的看板物品為空
 
+  Rule: 新鮮度條件與狀態 taken 或 cleared 同時使用時，回傳空清單
+    # 來源：BR-24、BR-26；新鮮度只適用於 in_fridge 的物品
+
+    Example: 住戶同時篩選已過期與已取走
+      Given 今天是 "2026-11-28"
+      And 系統中已有以下物品：
+        | name | owner    | food_type | placed_on  | expires_on | expiry_source | remind_from | status | taken_at                  |
+        | 優格 | 305-小林 | packaged  | 2026-11-07 | 2026-11-13 | label         | 2026-11-10  | taken  | 2026-11-12T20:00:00+08:00 |
+      When 住戶 "305-小林" 以以下條件篩選冰箱看板：
+        | freshness | owner_label | status |
+        | expired   |             | taken  |
+      Then 回傳的看板物品為空
+
   Rule: 看板回傳目前的最長存放天數
     # 釐清：修改最長存放天數_是否提供查詢目前的最長存放天數
     # 最長存放天數為看板整體的資訊，不屬於個別物品；任何人都看得到
@@ -712,7 +763,7 @@ Feature: 查詢冰箱看板
 
   Rule: 已取走或已清理的物品，自取走或清理時間起滿 30 天後，刪除物品照片與位置照片，文字紀錄保留
     # 來源：BR-36、NFR-04；v0.5
-    # 30 天 ＝ 30 × 24 小時；照片清理作業先刪除實際檔案，成功後才將照片欄位設為空
+    # 30 天 ＝ 30 × 24 小時；照片清理作業在同一交易中清空照片欄位並加入待刪除照片紀錄，之後再刪除實際檔案（4.12 節）
     # 與提醒清單的 168 小時互不取代：提醒清單不再顯示時，照片仍保留到滿 30 天
 
     Example: 清理後 29 天照片仍保留
@@ -751,10 +802,10 @@ Feature: 查詢冰箱看板
         | 鮮奶 | 2026-11-12T20:00:00+08:00 |            |
       And 儲存空間中沒有照片 "鮮奶照"
 
-  Rule: 實際照片檔案刪除失敗時，照片欄位維持原值，下次照片清理作業重試
-    # 來源：BR-36；v0.5；避免資料庫已清空、檔案卻仍留在儲存空間
+  Rule: 實際照片檔案刪除失敗時，照片欄位仍已清空，待刪除照片紀錄保留，下次照片清理作業重試
+    # 來源：BR-36、4.12 節；v0.7 補充改為 Outbox：使用者不會看到已失效的照片，未刪除的檔案仍由待刪除紀錄追蹤
 
-    Example: 刪除檔案失敗時照片欄位不變
+    Example: 刪除檔案失敗時照片已不再提供，檔案由待刪除紀錄追蹤
       Given 現在時間是 "2026-12-28T10:00:00+08:00"
       And 系統中已有以下物品：
         | name | owner    | food_type | placed_on  | expires_on | expiry_source | remind_from | status  | cleared_at                | cleared_by | item_photo |
@@ -764,17 +815,19 @@ Feature: 查詢冰箱看板
       When 管理員以狀態 "cleared" 篩選冰箱看板
       Then 回傳的看板物品依序如下：
         | name | item_photo |
-        | 蛋糕 | 蛋糕照     |
-      And 儲存空間中有照片 "蛋糕照"
-
-    Example: 下次作業刪除成功後照片欄位設為空
-      Given 現在時間是 "2026-12-29T10:00:00+08:00"
-      And 系統中已有以下物品：
-        | name | owner    | food_type | placed_on  | expires_on | expiry_source | remind_from | status  | cleared_at                | cleared_by | item_photo |
-        | 蛋糕 | 208-阿哲 | packaged  | 2026-11-20 | 2026-11-25 | label         | 2026-11-22  | cleared | 2026-11-28T10:00:00+08:00 | 舍監王小姐 | 蛋糕照     |
-      And 照片清理作業已執行
-      When 管理員以狀態 "cleared" 篩選冰箱看板
-      Then 回傳的看板物品依序如下：
-        | name | item_photo |
         | 蛋糕 |            |
+      And 儲存空間中有照片 "蛋糕照"
+      And 照片 "蛋糕照" 有一筆尚未完成的待刪除紀錄
+
+    Example: 下次作業刪除成功後待刪除紀錄標記完成
+      Given 現在時間是 "2026-12-29T10:00:00+08:00"
+      And 照片 "蛋糕照" 有一筆尚未完成的待刪除紀錄
+      When 照片清理作業已執行
+      Then 儲存空間中沒有照片 "蛋糕照"
+      And 照片 "蛋糕照" 的待刪除紀錄已完成
+
+    Example: 照片檔案已不存在時，重複執行刪除仍視為成功
+      Given 照片 "蛋糕照" 有一筆尚未完成的待刪除紀錄
       And 儲存空間中沒有照片 "蛋糕照"
+      When 照片清理作業已執行
+      Then 照片 "蛋糕照" 的待刪除紀錄已完成

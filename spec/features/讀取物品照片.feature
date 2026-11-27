@@ -1,4 +1,5 @@
 # 來源：FR-07、BR-23、BR-31、BR-36、NFR-03、spec.md 2.6.4、2.6.5
+# 照片表格的 size_mb 以 MiB 計（1 MiB = 1,048,576 bytes），5 即 5,242,880 bytes；照片處理流程見 spec.md 4.13 節
 # API：GET /items/{itemId}/photos/{kind}，kind 只允許 item（物品照片）與 location（位置照片）
 # 表格中 item_photo、location_photo 以照片名稱表示；空白表示沒有上傳
 # 失敗原因與 HTTP 狀態碼的對應見 spec.md 2.4、2.5 節

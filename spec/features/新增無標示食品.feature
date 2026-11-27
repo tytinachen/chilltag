@@ -1,4 +1,5 @@
 # 來源：FR-04、FR-05、BR-03、BR-08、BR-09、BR-10、BR-12、4.2 節、4.3 節、4.5 節、情境二
+# 照片表格的 size_mb 以 MiB 計（1 MiB = 1,048,576 bytes），5 即 5,242,880 bytes；照片處理流程見 spec.md 4.13 節
 # 表格中空白欄位表示未提供該欄位；以 "" 包住的值表示原樣字串（含前後空白）；字串中的 \t 表示 Tab 控制字元（U+0009）
 # \uXXXX 表示該碼位的 Unicode 字元（飯 為相容字元「飯」，NFC 後為 U+98EF「飯」）；長度以 Unicode 字元數計算
 Feature: 新增無標示食品
@@ -255,10 +256,10 @@ Feature: 新增無標示食品
         | 咖哩飯 | cooked    | 2026-11-07 |            | 偽裝照     |                |
       Then 操作失敗
 
-  Rule: 照片不可超過 5 MB
+  Rule: 照片不可超過 5 MiB
     # 來源：BR-09
 
-    Example: 剛好 5 MB 的照片可以新增
+    Example: 剛好 5 MiB 的照片可以新增
       When 住戶 "512-小美" 新增無標示食品：
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | cooked    | 2026-11-07 |            | 剛好5MB照  |                |
@@ -266,13 +267,13 @@ Feature: 新增無標示食品
         | name   | item_photo |
         | 咖哩飯 | 剛好5MB照  |
 
-    Example: 超過 5 MB 的物品照片無法新增
+    Example: 超過 5 MiB 的物品照片無法新增
       When 住戶 "512-小美" 新增無標示食品：
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | cooked    | 2026-11-07 |            | 超過5MB照  |                |
       Then 操作失敗
 
-    Example: 超過 5 MB 的位置照片無法新增
+    Example: 超過 5 MiB 的位置照片無法新增
       When 住戶 "512-小美" 新增無標示食品：
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | cooked    | 2026-11-07 |            | 保鮮盒照   | 超過5MB照      |
@@ -337,6 +338,7 @@ Feature: 新增無標示食品
       Then 操作失敗
 
     Example: 食品類型為 packaged 時無法新增
+      # 新增物品是同一個 API（POST /items），系統依 food_type 判斷：packaged 且沒有到期日回應 EXPIRY_DATE_REQUIRED（spec.md 2.6.6）
       When 住戶 "512-小美" 新增無標示食品：
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | packaged  | 2026-11-07 |            | 保鮮盒照   |                |
@@ -347,6 +349,7 @@ Feature: 新增無標示食品
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | frozen    | 2026-11-07 |            | 保鮮盒照   |                |
       Then 操作失敗
+      And 失敗原因代碼為 "INVALID_FOOD_TYPE"
 
   Rule: 無標示食品不接受使用者填寫的到期日
     # 來源：BR-12、4.5 節
@@ -356,6 +359,17 @@ Feature: 新增無標示食品
         | name   | food_type | placed_on  | expires_on | item_photo | location_photo |
         | 咖哩飯 | cooked    | 2026-11-07 | 2026-11-12 | 保鮮盒照   |                |
       Then 操作失敗
+
+  Rule: 無標示食品帶入包裝標示到期日時忽略，到期日仍依類型推算
+    # 來源：BR-08、BR-35、spec.md 2.6.6；label_expires_on 只用於判斷包裝食品的到期日來源
+
+    Example: 熟食類帶入包裝標示到期日
+      When 住戶 "512-小美" 新增無標示食品：
+        | name   | food_type | placed_on  | label_expires_on | item_photo | location_photo |
+        | 咖哩飯 | cooked    | 2026-11-07 | 2026-11-20       | 保鮮盒照   |                |
+      Then 系統中的物品如下：
+        | name   | expires_on | expiry_source |
+        | 咖哩飯 | 2026-11-10 | type_default  |
 
   Rule: 新增無標示食品不經過 LLM 辨識
     # 來源：BR-08、情境二

@@ -237,6 +237,60 @@ Feature: 修正物品
         | name     | food_type |
         | 全脂鮮奶 | packaged  |
 
+  Rule: 修正與取走或清理同時送出時，先完成者成功，後到的修正因狀態衝突而失敗
+    # 來源：BR-29、NFR-07；狀態條件與更新欄位寫在同一條條件式 UPDATE 中，依更新筆數判斷，不能先查詢狀態再更新
+
+    Example: 住戶的取走先完成，修正名稱失敗
+      Given 住戶 "305-小林" 將物品 "鮮奶" 標記為已取走的請求先完成
+      When 住戶 "305-小林" 修正物品 "鮮奶"：
+        | name     |
+        | 全脂鮮奶 |
+      Then 操作因狀態衝突而失敗
+      And 系統中的物品如下：
+        | name | status |
+        | 鮮奶 | taken  |
+
+  Rule: 修正請求帶入不合法的食品類型時回應 INVALID_FOOD_TYPE，帶入其他合法類型時回應 FOOD_TYPE_NOT_MODIFIABLE
+    # 來源：BR-13、spec.md 2.6.6；INVALID_FOOD_TYPE 表示值不是系統支援的類型，FOOD_TYPE_NOT_MODIFIABLE 表示合法類型但不允許修改
+
+    Example: 帶入不支援的食品類型
+      When 住戶 "305-小林" 修正物品 "鮮奶"：
+        | food_type |
+        | frozen    |
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_FOOD_TYPE"
+      And 系統中的物品如下：
+        | name | food_type |
+        | 鮮奶 | packaged  |
+
+    Example: 帶入其他合法的食品類型
+      When 住戶 "305-小林" 修正物品 "鮮奶"：
+        | food_type |
+        | raw       |
+      Then 操作失敗
+      And 失敗原因代碼為 "FOOD_TYPE_NOT_MODIFIABLE"
+
+  Rule: 無標示食品帶入與目前相同的到期日時視為未修正
+    # 來源：BR-12、BR-13、spec.md 2.6.6；與食品類型相同值忽略的方式一致，讓前端可以重新送出整份表單
+
+    Example: 重新送出咖哩飯的整份表單，只更新名稱
+      When 住戶 "512-小美" 修正物品 "咖哩飯"：
+        | name       | food_type | expires_on |
+        | 牛肉咖哩飯 | cooked    | 2026-11-10 |
+      Then 系統中的物品如下：
+        | name       | expires_on | expiry_source |
+        | 牛肉咖哩飯 | 2026-11-10 | type_default  |
+
+  Rule: 無標示食品帶入格式錯誤的到期日時，仍回應日期格式錯誤
+    # 來源：spec.md 2.6.6；格式檢查（400）在業務驗證（422）之前，不因食品類型而略過
+
+    Example: 咖哩飯的到期日格式錯誤
+      When 住戶 "512-小美" 修正物品 "咖哩飯"：
+        | expires_on |
+        | 2026/11/10 |
+      Then 操作失敗
+      And 失敗原因代碼為 "INVALID_DATE_FORMAT"
+
   Rule: 修正請求中的放入日、物品照片、位置照片、物品狀態會被忽略，不會更新
     # 來源：FR-09、BR-13；釐清：修正物品_修正請求包含名稱與到期日以外的欄位時如何處理
     # 食品類型不在此列，帶有食品類型仍操作失敗（見「食品類型不能修改」）
@@ -388,3 +442,26 @@ Feature: 修正物品
       Then 系統中的物品如下：
         | name | remind_from |
         | 鮮奶 | 2026-11-07  |
+
+  Rule: 修正內容為空物件時不修改任何資料，回傳物品目前的資料
+    # 來源：2.6.2、BR-30；未提供的欄位維持原值
+
+    Example: 送出空的修正內容，優格的資料與最後修改時間都不變
+      Given 現在時間是 "2026-11-09T12:00:00+08:00"
+      And 系統中已有以下物品：
+        | name | owner    | food_type | placed_on  | expires_on | expiry_source | remind_from | status    | remark   | updated_at                |
+        | 優格 | 305-小林 | packaged  | 2026-11-07 | 2026-11-14 | label         | 2026-11-11  | in_fridge | 左邊那盒 | 2026-11-07T08:00:00+08:00 |
+      When 住戶 "305-小林" 以空的修正內容修正物品 "優格"
+      Then 回傳的物品如下：
+        | name | expires_on | expiry_source | remark   | status    |
+        | 優格 | 2026-11-14 | label         | 左邊那盒 | in_fridge |
+      And 系統中的物品如下：
+        | name | expires_on | expiry_source | remark   | updated_at                |
+        | 優格 | 2026-11-14 | label         | 左邊那盒 | 2026-11-07T08:00:00+08:00 |
+
+    Example: 對已取走的物品送出空的修正內容仍因狀態衝突而失敗
+      Given 系統中已有以下物品：
+        | name | owner    | food_type | placed_on  | expires_on | expiry_source | remind_from | status |
+        | 布丁 | 305-小林 | packaged  | 2026-11-07 | 2026-11-14 | label         | 2026-11-11  | taken  |
+      When 住戶 "305-小林" 以空的修正內容修正物品 "布丁"
+      Then 操作因狀態衝突而失敗
